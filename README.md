@@ -26,7 +26,6 @@ wrangler.jsonc        Worker config. .assetsignore keeps tooling out of the publ
 npx wrangler dev                                   # local site + form API
 npx wrangler d1 migrations apply wigglewing-contact --remote
 npx wrangler secret put TURNSTILE_SECRET           # once; never commit it
-npx wrangler deploy
 npx wrangler d1 execute wigglewing-contact --remote --command "SELECT * FROM messages ORDER BY id DESC LIMIT 20"
 ```
 Every message is saved in D1 even if the email fails (`emailed = 0`, `email_error` says why).
@@ -50,15 +49,12 @@ The Worker's settings below come from `wrangler.jsonc` (change them there, not i
 - **Runtime:** `compatibility_date` `2026-11-01`; Workers observability (logs) is on.
 
 ### Releasing
-There is no GitHub Actions deploy workflow yet, so production is deployed by hand from an up-to-date `main`. This manual deploy is a stopgap until a GitHub Actions deploy workflow exists; only the owner runs it, and agents never deploy.
+Merging a PR to `main` deploys the site: `.github/workflows/deploy.yml` runs `wrangler deploy` in the GitHub environment `production` (secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, limited to `main`), then smoke-tests https://wigglewing.com and fails the run if a check fails. Nobody deploys from a laptop.
+
+The workflow does not apply D1 migrations. When a PR adds one to `migrations/`, the owner applies it before merging (the new schema must work with the code that's live):
 ```sh
-git checkout main && git pull
-npx wrangler deploy --dry-run                                # check the bundle and bindings
-npx wrangler d1 migrations apply wigglewing-contact --remote # only when migrations/ changed
-npx wrangler deploy
-npx wrangler deployments list                                # confirm the new version is at 100%
+npx wrangler d1 migrations apply wigglewing-contact --remote
 ```
-Then load https://wigglewing.com/ and https://wigglewing.com/support/ to check the release.
 
 ### Rolling back
 ```sh

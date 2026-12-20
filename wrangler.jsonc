@@ -1,5 +1,5 @@
 // wigglewing.com on Cloudflare Workers: static pages from the repo root + the contact form API.
-// Deploy: npx wrangler deploy   ·   Local: npx wrangler dev
+// Deploy: merge to main (.github/workflows/deploy.yml)   ·   Local: npx wrangler dev
 {
   "name": "wigglewing-site",
   "main": "worker/index.js",

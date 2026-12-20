@@ -1,0 +1,66 @@
+name: Deploy wigglewing.com (Cloudflare Workers)
+
+# wigglewing.com is served by the "wigglewing-site" Worker (wrangler.jsonc at the repo root).
+# Merging to main deploys it. Credentials live in the "production" environment, limited to main.
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://wigglewing.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy with Wrangler
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Same pinned version as the studio's other Worker deploys; the action's default is 3.x.
+          wranglerVersion: "4.158.0"
+          # D1 migrations are not applied here; apply them by hand before merging a PR that adds one.
+          command: deploy --message ${{ github.sha }}
+
+      - name: Smoke test https://wigglewing.com
+        run: |
+          set -euo pipefail
+          URL="https://wigglewing.com"
+          fail() { echo "::error::$1"; exit 1; }
+          # The new version can take a few seconds to reach every edge.
+          for _ in 1 2 3 4 5 6; do
+            body="$(curl -fsS "$URL/support/" || true)"
+            if grep -q 'challenges.cloudflare.com/turnstile' <<<"$body"; then break; fi
+            sleep 5
+          done
+          grep -q '<title>WiggleWing Support' <<<"$body" || fail "/support/ did not load"
+          grep -q 'challenges.cloudflare.com/turnstile' <<<"$body" || fail "/support/ is missing the Turnstile widget"
+          grep -q 'action="/api/contact"' <<<"$body" || fail "/support/ form does not post to /api/contact"
+          # Capture each page before grepping: under pipefail, curl | grep -q can fail when grep exits early.
+          home="$(curl -fsS "$URL/")" || fail "/ did not load"
+          grep -q '<title>WiggleWing ·' <<<"$home" || fail "/ did not load"
+          about="$(curl -fsS "$URL/about/")" || fail "/about/ did not load"
+          grep -q '<title>About WiggleWing' <<<"$about" || fail "/about/ did not load"
+          # Worker routes: www redirects to the bare domain, the API only accepts POST.
+          www="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' https://www.wigglewing.com/about/)"
+          [ "$www" = "301 https://wigglewing.com/about/" ] || fail "www redirect returned: $www"
+          api="$(curl -sS -o /dev/null -w '%{http_code}' "$URL/api/contact")"
+          [ "$api" = "405" ] || fail "GET /api/contact returned $api, expected 405"
+          # Tooling and config must never be published (.assetsignore).
+          for f in wrangler.jsonc README.md worker/index.js migrations/0001_messages.sql .gitignore; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' "$URL/$f")"
+            [ "$code" = "404" ] || fail "$f is being served (HTTP $code)"
+          done
+          echo "Smoke test passed"
