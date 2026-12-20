@@ -31,6 +31,42 @@ npx wrangler d1 execute wigglewing-contact --remote --command "SELECT * FROM mes
 ```
 Every message is saved in D1 even if the email fails (`emailed = 0`, `email_error` says why).
 
+## How this site is deployed
+The Worker's settings below come from `wrangler.jsonc` (change them there, not in the Cloudflare dashboard); request handling is in `worker/index.js`.
+
+- **One Worker, `wigglewing-site`.** `worker/index.js` is the entry point. There is no build step: the repo root is uploaded as static assets (binding `ASSETS`), minus whatever `.assetsignore` lists (dotfiles, `tools/`, `ops/`, `worker/`, `migrations/`, `wrangler.jsonc`, `README.md`, …).
+- **Worker runs first** (`run_worker_first: true`) on every request. It redirects `www.` to the bare domain (301, path kept), handles `POST /api/contact`, and hands everything else to `ASSETS`. HTML uses `auto-trailing-slash`, so `/about` redirects to `/about/`, which serves `about/index.html`.
+- **Domains:** `wigglewing.com` and `www.wigglewing.com` are Worker custom domains (`custom_domain: true`), so Cloudflare manages their DNS records and certificates. `workers_dev` is on, so the Worker also answers on its `*.workers.dev` subdomain.
+- **Bindings:**
+
+  | Binding | Kind | What it is |
+  |---|---|---|
+  | `ASSETS` | static assets | the site files |
+  | `DB` | D1 | database `wigglewing-contact`, schema in `migrations/` |
+  | `EMAIL` | send_email | can only send to `hello@wigglewing.com` |
+  | `CONTACT_TO`, `CONTACT_FROM` | vars | `hello@wigglewing.com`, `forms@wigglewing.com` |
+  | `TURNSTILE_SECRET` | secret | set with `npx wrangler secret put TURNSTILE_SECRET`; never in git |
+
+- **Runtime:** `compatibility_date` `2026-11-01`; Workers observability (logs) is on.
+
+### Releasing
+There is no GitHub Actions deploy workflow yet, so production is deployed by hand from an up-to-date `main`. This manual deploy is a stopgap until a GitHub Actions deploy workflow exists; only the owner runs it, and agents never deploy.
+```sh
+git checkout main && git pull
+npx wrangler deploy --dry-run                                # check the bundle and bindings
+npx wrangler d1 migrations apply wigglewing-contact --remote # only when migrations/ changed
+npx wrangler deploy
+npx wrangler deployments list                                # confirm the new version is at 100%
+```
+Then load https://wigglewing.com/ and https://wigglewing.com/support/ to check the release.
+
+### Rolling back
+```sh
+npx wrangler deployments list        # find the previous version id
+npx wrangler rollback <version-id>   # serve that version again
+```
+A rollback switches the Worker back to an earlier version (code, static assets and that version's bindings). It does not change D1 data or undo D1 migrations, so roll back only to a version that works with the current schema. If a secret was changed since that version, check `TURNSTILE_SECRET` after rolling back. See Cloudflare's [rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) and [secrets](https://developers.cloudflare.com/workers/configuration/secrets/) docs.
+
 ## Updating the design system
 ```sh
 node tools/sync-ds.mjs           # copy the latest web CSS + logos
