@@ -40,7 +40,7 @@ jobs:
           URL="https://wigglewing.com"
           fail() { echo "::error::$1"; exit 1; }
           # The new version can take a few seconds to reach every edge.
-          for i in 1 2 3 4 5 6; do
+          for _ in 1 2 3 4 5 6; do
             body="$(curl -fsS "$URL/support/" || true)"
             if grep -q 'challenges.cloudflare.com/turnstile' <<<"$body"; then break; fi
             sleep 5
@@ -48,8 +48,11 @@ jobs:
           grep -q '<title>WiggleWing Support' <<<"$body" || fail "/support/ did not load"
           grep -q 'challenges.cloudflare.com/turnstile' <<<"$body" || fail "/support/ is missing the Turnstile widget"
           grep -q 'action="/api/contact"' <<<"$body" || fail "/support/ form does not post to /api/contact"
-          curl -fsS "$URL/" | grep -q '<title>WiggleWing ·' || fail "/ did not load"
-          curl -fsS "$URL/about/" | grep -q '<title>About WiggleWing' || fail "/about/ did not load"
+          # Capture each page before grepping: under pipefail, curl | grep -q can fail when grep exits early.
+          home="$(curl -fsS "$URL/")" || fail "/ did not load"
+          grep -q '<title>WiggleWing ·' <<<"$home" || fail "/ did not load"
+          about="$(curl -fsS "$URL/about/")" || fail "/about/ did not load"
+          grep -q '<title>About WiggleWing' <<<"$about" || fail "/about/ did not load"
           # Worker routes: www redirects to the bare domain, the API only accepts POST.
           www="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' https://www.wigglewing.com/about/)"
           [ "$www" = "301 https://wigglewing.com/about/" ] || fail "www redirect returned: $www"

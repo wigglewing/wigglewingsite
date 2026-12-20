@@ -26,7 +26,6 @@ wrangler.jsonc        Worker config. .assetsignore keeps tooling out of the publ
 npx wrangler dev                                   # local site + form API
 npx wrangler d1 migrations apply wigglewing-contact --remote
 npx wrangler secret put TURNSTILE_SECRET           # once; never commit it
-npx wrangler deploy
 npx wrangler d1 execute wigglewing-contact --remote --command "SELECT * FROM messages ORDER BY id DESC LIMIT 20"
 ```
 Every message is saved in D1 even if the email fails (`emailed = 0`, `email_error` says why).
